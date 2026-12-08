@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Treino de rotação 5x1</title>
+<meta name="claude:search" content="Jogo 3D de treino de posicionamento no vôlei 5x1. A pessoa escolhe a posição (ponteiro, oposto, central, levantador ou líbero) e move seu jogador com as setas até o lugar certo em cada momento do rali: saque, defesa, recepção e ataque, passando pelas 6 rotações. Se errar, o jogo mostra o lugar certo e repete o lance. Quadra azul em 3D com jogadores em bolinhas coloridas e placar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: técnico de quadra, direto e encorajador
+   IDEA: prancheta tática do técnico que ganha vida em 3D
+   PICTURE: a quadra 3D é o jogo, ocupando a tela toda
+   COLOUR+TYPE: azul-quadra profundo, coral (você), amarelo da bola; Barlow Condensed de placar + Inter
+   LAYOUT: placar em cima, quadra no meio, painel de instrução e controles embaixo */
+:root{color-scheme:dark;--bg:#0b1522;--panel:#13233a;--line:#24405f;--ink:#f2f6fb;--mute:#9fb3c8;--coral:#ff6b6b;--yel:#ffd23f;--grn:#3ddc97;--red:#ff4d4d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:14px;min-height:44px}
+button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#top{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#0a1320;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.score{font:800 30px/1 "Barlow Condensed",sans-serif;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.score small{font:600 15px "Barlow Condensed";color:var(--mute);letter-spacing:.04em}
+.srv{width:10px;height:10px;border-radius:50%;background:var(--yel);display:inline-block;visibility:hidden}
+.srv.on{visibility:visible}
+#meta{margin-left:auto;text-align:right;font-size:13px;color:var(--mute);line-height:1.3}
+#meta b{color:var(--ink)}
+#stage{position:relative;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#banner{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(10,19,32,.88);border:1px solid var(--line);padding:8px 16px;border-radius:999px;font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.03em;white-space:nowrap;opacity:0;transition:opacity .25s}
+#banner.on{opacity:1}
+</style>
+<div id="app">
+  <div id="top">
+    <div class="score"><span class="srv" id="srvU"></span><small>NÓS</small><span id="sU">0</span><span style="color:var(--mute)">×</span><span id="sO">0</span><small>ELES</small><span class="srv" id="srvO"></span></div>
+    <div id="meta"><b id="rotTxt">Rodízio 1/6</b><br><span id="lanceTxt">Lance 1</span></div>
+  </div>
+  <div id="stage"><div id="banner"></div></div>
+  <style>
+  #panel{background:var(--panel);border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
+  #msg h2{margin:0 0 2px;font:800 24px/1.1 "Barlow Condensed",sans-serif;letter-spacing:.02em}
+  #msg p{margin:0;color:var(--mute);font-size:15px}
+  #msg.ok h2{color:var(--grn)}#msg.bad h2{color:var(--red)}
+  #msg.ok p,#msg.bad p{color:var(--ink)}
+  #ctrl{display:flex;gap:10px;align-items:center}
+  #pad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:4px}
+  #pad button{background:#1d3352;font-size:20px;min-height:46px;border-radius:12px;touch-action:none}
+  #pad button:active,#pad button.held{background:#2c4b75}
+  #pad .u{grid-column:2}#pad .l{grid-column:1;grid-row:2}#pad .d{grid-column:2;grid-row:2}#pad .r{grid-column:3;grid-row:2}
+  .acts{display:flex;flex-direction:column;gap:6px}
+  #go{background:var(--coral);color:#1a0b0b;font-weight:700;padding:0 18px;min-width:120px}
+  #hint{background:transparent;border:1px solid var(--line);color:var(--mute);font-size:14px;padding:0 14px}
+  @media(max-width:640px){#panel{grid-template-columns:minmax(0,1fr)}#ctrl{justify-content:space-between}#msg h2{font-size:21px}#msg p{font-size:14px}}
+  </style>
+  <div id="panel">
+    <div id="msg"><h2>Carregando a quadra…</h2><p>Só um instante.</p></div>
+    <div id="ctrl">
+      <div id="pad" aria-label="Mover jogador">
+        <button class="u" data-k="up" aria-label="Frente">▲</button>
+        <button class="l" data-k="left" aria-label="Esquerda">◀</button>
+        <button class="d" data-k="down" aria-label="Trás">▼</button>
+        <button class="r" data-k="right" aria-label="Direita">▶</button>
+      </div>
+      <div class="acts"><button id="go">Confirmar</button><button id="hint">Dica</button></div>
+    </div>
+  </div>
+</div>
+
+<style>
+#menu{position:fixed;inset:0;background:radial-gradient(120% 80% at 50% 0%,#1a3558 0%,#0b1522 60%);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5;overflow:auto}
+#menu .box{max-width:560px;width:100%}
+#menu h1{font:800 clamp(40px,9vw,58px)/1 "Barlow Condensed",sans-serif;margin:0 0 10px;text-wrap:balance}
+#menu p{color:var(--mute);margin:0 0 18px}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.role{display:flex;align-items:center;gap:12px;background:#14263f;border:2px solid var(--line);padding:12px;text-align:left;border-radius:16px}
+.role[aria-pressed=true]{border-color:var(--coral);background:#21324d}
+.dot{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font:800 18px Inter;color:#0b1522;border:3px solid #fff}
+.role b{display:block}.role span{font-size:13px;color:var(--mute)}.role .dot{color:#0b1522;font-size:18px}
+#start{background:var(--coral);color:#1a0b0b;font-weight:700;width:100%;font-size:18px;min-height:54px}
+.how{font-size:14px;color:var(--mute);margin-top:14px;line-height:1.5}
+.how kbd{background:#1d3352;border-radius:6px;padding:1px 6px;font:600 13px Inter;color:var(--ink)}
+</style>
+<div id="menu">
+  <div class="box">
+    <h1>Treino de rotação no 5x1</h1>
+    <p>Escolha a sua posição. Em cada momento do rali, leve a sua bolinha até o lugar certo. Errou? O jogo mostra onde era e repete o lance.</p>
+    <div class="roles" id="roles"></div>
+    <button id="start">Começar o jogo</button>
+    <div class="how">Mover: <kbd>← ↑ → ↓</kbd>, as setas da tela ou arrastando o dedo na quadra. Confirmar: <kbd>Enter</kbd> ou <kbd>Espaço</kbd>. A partida passa pelas 6 rotações, com 2 pontos para cada time em sequência: saque, defesa, recepção e ataque.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// ---------------- regras ----------------
+const COL={L:'#ffd23f',P:'#ff6b6b',C:'#56cfe1',O:'#b388ff',Li:'#3ddc97',X:'#8a96a3'};
+const ROLES=[{id:'PA',r:'P',n:'Ponteiro',d:'Passa, ataca na entrada'},{id:'O',r:'O',n:'Oposto',d:'Ataca na saída'},{id:'C1',r:'C',n:'Central',d:'Meio de rede, bloqueio'},{id:'S',r:'L',n:'Levantador',d:'Arma as jogadas'},{id:'LI',r:'Li',n:'Líbero',d:'Passe e defesa no fundo'}];
+const ROLE={S:'L',PA:'P',PB:'P',C1:'C',C2:'C',O:'O',LI:'Li'};
+const LAB={L:'L',P:'P',C:'C',O:'O',Li:'Lí'};
+const START={S:1,PA:2,C1:3,O:4,PB:5,C2:6};
+const ZC={1:[7.5,6.5],2:[7.5,1.5],3:[4.5,1.5],4:[1.5,1.5],5:[1.5,6.5],6:[4.5,6.5]};
+const zoneOf=(id,k)=>((START[id]-1-k)%6+6)%6+1;
+const front=z=>z>=2&&z<=4;
+// recepção (formações legais, conferidas pela regra de sobreposição)
+const REC=[
+ {O:[.6,.8],C1:[1.6,.8],PA:[4.5,5.6],PB:[1.8,6],LI:[7.2,6],S:[8.4,7.8]},
+ {PB:[1.6,5.4],LI:[4.3,6.2],PA:[7.4,6.2],S:[6.2,3.6],O:[6.4,.8],C1:[8.2,.8]},
+ {C2:[.8,.8],S:[1.2,2.4],PB:[2.2,5.2],PA:[4.6,6.2],LI:[7.3,6.2],O:[8.4,.8]},
+ {S:[3,.6],C2:[4.6,.8],PA:[1.8,6],LI:[4.5,6.2],PB:[7.2,5.6],O:[8.4,7.8]},
+ {PA:[1.8,5.4],LI:[4.4,6.2],O:[5.9,8],PB:[7.4,6.2],S:[5.2,.7],C2:[7.8,.8]},
+ {C1:[.7,.8],O:[1,2.6],PA:[2.2,5.2],PB:[4.6,6.2],LI:[7.3,6.2],S:[8,.7]}];
+const ZN={1:'zona 1',2:'zona 2 (saída)',3:'zona 3 (meio)',4:'zona 4 (entrada)',5:'zona 5',6:'zona 6 (meio-fundo)'};
+
+function onCourt(k,serving){ // ids em quadra
+  const ids=['S','PA','C1','O','PB','C2'];
+  const backC=['C1','C2'].find(c=>!front(zoneOf(c,k)));
+  const cServes=serving&&zoneOf(backC,k)===1;
+  return cServes?ids:ids.filter(i=>i!==backC).concat('LI');
+}
+function zoneOfAny(id,k){if(id!=='LI')return zoneOf(id,k);const b=['C1','C2'].find(c=>!front(zoneOf(c,k)));return zoneOf(b,k)}
+
+function target(id,k,m){
+  const r=ROLE[id],z=zoneOfAny(id,k),fr=front(z);
+  if(m==='saque'){
+    if(z===1&&id!=='LI')return{p:[7.5,9.8],chk:q=>q[1]>=9.05&&q[0]>=-.3&&q[0]<=9.3,why:'Você está na zona 1: é você quem saca, atrás da linha de fundo.'};
+    const c=ZC[z];const p=[c[0],fr?1.3:6.5];
+    return{p,chk:q=>Math.abs(q[0]-c[0])<=1.55&&(fr?q[1]>=0&&q[1]<4.3:q[1]>4.7&&q[1]<=9),
+      why:`No saque, cada um fica na zona do rodízio. Você está na ${ZN[z]}, ${fr?'na rede':'no fundo'}: respeite os vizinhos do lado e da frente/trás.`};
+  }
+  if(m==='base'){
+    let p,w;
+    if(r==='P'){p=fr?[1.5,1.2]:[4.5,7];w=fr?'Ponteiro na rede vai pra entrada (zona 4): bloqueia e ataca por ali.':'Ponteiro no fundo defende no meio-fundo (zona 6).'}
+    else if(r==='C'){p=fr?[4.5,1.2]:[1.5,6.6];w=fr?'Central fica no meio da rede (zona 3), pronto pra bloquear dos dois lados.':'O central que sacou defende na zona 5 até o líbero voltar.'}
+    else if(r==='Li'){p=[1.5,6.6];w='O líbero defende na zona 5, no fundo esquerdo.'}
+    else{p=fr?[7.5,1.2]:[7.5,6.6];w=r==='L'?(fr?'Levantador na rede bloqueia na saída (zona 2).':'Levantador no fundo defende na zona 1, pronto pra infiltrar.'):(fr?'Oposto na rede joga na saída (zona 2).':'Oposto no fundo defende na zona 1.')}
+    return{p,chk:q=>d(q,p)<=1.3,why:w};
+  }
+  if(m==='recepcao'){
+    const p=REC[k][id];let w;
+    if(r==='P'||r==='Li'){const side=p[0]<3?'pela esquerda':p[0]<6?'pelo meio':'pela direita';w=`Você é passador: linha de 3 a uns 6 m da rede, você ${side}.`+(r==='P'&&fr?' Mesmo na rede, ponteiro passa!':'')}
+    else if(r==='L')w='Levantador não passa: fica escondido, sem passar o vizinho, pronto pra correr até o alvo.';
+    else if(r==='C')w='Central na rede não passa: encosta na rede, no lado dos vizinhos certos.';
+    else w=fr?'Oposto na rede não passa: fica escondido perto da rede.':'Oposto no fundo não passa: fica escondido atrás de quem está na frente dele.';
+    return{p,chk:q=>d(q,p)<=1.3,why:w};
+  }
+  // ataque (depois do passe)
+  let p,w,tol=1.3;
+  if(r==='L'){p=[6,.9];w='Depois do passe, o levantador corre pro alvo: perto da rede, entre as zonas 2 e 3.'}
+  else if(r==='P'){p=fr?[-.4,3.6]:[4.5,6.2];w=fr?'Passou? Abra pra fora da quadra pela esquerda pra atacar na entrada.':'Ponteiro do fundo se prepara pro pipe: pelo meio, atrás da linha dos 3 m.'}
+  else if(r==='C'){p=[4.9,2.8];w='Central se prepara pra bola rápida, perto do levantador.'}
+  else if(r==='O'){p=fr?[9.4,3.6]:[7.5,5.8];w=fr?'Oposto abre pra fora pela direita pra atacar na saída.':'Oposto no fundo prepara o ataque de fundo pela zona 1.'}
+  else{p=[2.6,4.4];tol=1.6;w='Líbero faz a cobertura do ataque, atrás de quem vai atacar na entrada.'}
+  return{p,chk:q=>d(q,p)<=tol,why:w};
+}
+const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+
+// sequência: 2 pontos pra um, 2 pro outro, até passar pelas 6 rotações
+function buildMatch(){
+  const out=[];let k=0,serve='us',i=0;const pat=['us','us','them','them'];
+  while(k<6){const win=pat[i%4];out.push({k,serving:serve==='us',win});
+    if(win!==serve){serve=win;if(win==='us')k++}i++}
+  return out;
+}
+
+// ---------------- cena 3D ----------------
+const stage=document.getElementById('stage');
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;
+stage.prepend(R.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#0b1522');scene.fog=new THREE.Fog('#0b1522',30,60);
+const cam=new THREE.PerspectiveCamera(46,1,.1,200);
+scene.add(new THREE.HemisphereLight('#cfe3ff','#0b1522',.75));
+const sun=new THREE.DirectionalLight('#ffffff',.8);sun.position.set(6,18,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14});scene.add(sun);
+const V=(x,y,h=0)=>new THREE.Vector3(x-4.5,h,y);
+function plane(w,h,c,x,y,yy=0){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshLambertMaterial({color:c}));m.rotation.x=-Math.PI/2;m.position.copy(V(x,y,yy));m.receiveShadow=true;scene.add(m);return m}
+plane(40,40,'#12263d',4.5,0,-.01);
+plane(9,9,'#23597a',4.5,4.5,0);plane(9,9,'#1d4a66',4.5,-4.5,0);
+const lineM=new THREE.MeshBasicMaterial({color:'#ffffff'});
+function line(x1,y1,x2,y2){const L=Math.hypot(x2-x1,y2-y1),m=new THREE.Mesh(new THREE.PlaneGeometry(L,.07),lineM);m.rotation.x=-Math.PI/2;m.rotation.z=-Math.atan2(y2-y1,x2-x1);m.position.copy(V((x1+x2)/2,(y1+y2)/2,.01));scene.add(m)}
+line(0,-9,0,9);line(9,-9,9,9);line(0,9,9,9);line(0,-9,9,-9);line(0,3,9,3);line(0,-3,9,-3);line(-.4,0,9.4,0);
+// rede
+const net=new THREE.Mesh(new THREE.PlaneGeometry(10.4,1),new THREE.MeshBasicMaterial({color:'#0a1018',transparent:true,opacity:.55,side:THREE.DoubleSide}));net.position.copy(V(4.5,0,1.93));scene.add(net);
+const band=new THREE.Mesh(new THREE.BoxGeometry(10.4,.07,.04),lineM);band.position.copy(V(4.5,0,2.43));scene.add(band);
+for(const x of[-.7,9.7]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,2.5),new THREE.MeshLambertMaterial({color:'#c9d3de'}));p.position.copy(V(x,0,1.25));scene.add(p)}
+for(const x of[0,9])for(let i=0;i<8;i++){const a=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.2),new THREE.MeshBasicMaterial({color:i%2?'#fff':'#e33'}));a.position.copy(V(x,0,1.5+i*.2));scene.add(a)}
+
+function labelTex(txt,bg,fg,w=128,h=128,font=64){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');
+  if(bg){g.fillStyle=bg;g.beginPath();g.roundRect?g.roundRect(4,4,w-8,h-8,h/2-4):g.rect(4,4,w-8,h-8);g.fill()}
+  g.fillStyle=fg;g.font=`800 ${font}px Inter,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,w/2,h/2+3);
+  const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t}
+function sprite(tex,sx,sy){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false}));s.scale.set(sx,sy,1);s.renderOrder=5;return s}
+// números das zonas (dica)
+const zoneNums=new THREE.Group();scene.add(zoneNums);zoneNums.visible=false;
+for(const z in ZC){const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.6),new THREE.MeshBasicMaterial({map:labelTex(z,null,'rgba(255,255,255,.35)',128,128,110),transparent:true,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.copy(V(ZC[z][0],ZC[z][1]+.2,.02));zoneNums.add(m)}
+
+function makePlayer(r,you){const g=new THREE.Group();
+  const b=new THREE.Mesh(new THREE.SphereGeometry(.4,32,20),new THREE.MeshStandardMaterial({color:COL[r],roughness:.45,metalness:.05}));b.position.y=.4;b.castShadow=true;g.add(b);
+  const lab=sprite(labelTex(LAB[r]||'',COL[r],'#0b1522'),.72,.72);lab.position.y=1.25;g.add(lab);
+  if(you){const ring=new THREE.Mesh(new THREE.RingGeometry(.5,.62,40),new THREE.MeshBasicMaterial({color:'#ff6b6b',transparent:true,opacity:.9,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;g.add(ring);g.userData.ring=ring;
+    const t=sprite(labelTex('VOCÊ','#ffffff','#0b1522',256,96,52),1.1,.42);t.position.y=1.9;g.add(t)}
+  scene.add(g);return g}
+const opp=[];for(const z of[1,2,3,4,5,6]){const c=ZC[z];const o=makePlayer('X');o.position.copy(V(9-c[0],-c[1]));opp.push(o)}
+const ballM=new THREE.Mesh(new THREE.SphereGeometry(.14,20,14),new THREE.MeshStandardMaterial({color:'#ffd23f',roughness:.4}));ballM.castShadow=true;scene.add(ballM);ballM.visible=false;
+const ghost=new THREE.Group();scene.add(ghost);ghost.visible=false;
+{const r=new THREE.Mesh(new THREE.RingGeometry(.45,.7,40),new THREE.MeshBasicMaterial({color:'#ffd23f',side:THREE.DoubleSide,transparent:true,opacity:.95}));r.rotation.x=-Math.PI/2;r.position.y=.04;ghost.add(r);
+ const beam=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,2.2),new THREE.MeshBasicMaterial({color:'#ffd23f',transparent:true,opacity:.5}));beam.position.y=1.1;ghost.add(beam);
+ const t=sprite(labelTex('AQUI','#ffd23f','#0b1522',256,96,52),1.1,.42);t.position.y=2.5;ghost.add(t)}
+let pathLine=null;
+function showPath(a,b){if(pathLine)scene.remove(pathLine);const g=new THREE.BufferGeometry().setFromPoints([V(a[0],a[1],.06),V(b[0],b[1],.06)]);pathLine=new THREE.Line(g,new THREE.LineDashedMaterial({color:'#ffd23f',dashSize:.3,gapSize:.2}));pathLine.computeLineDistances();scene.add(pathLine)}
+function hidePath(){if(pathLine){scene.remove(pathLine);pathLine=null}}
+
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h,false);const a=w/h;cam.aspect=a;
+  const f=Math.min(2.1,Math.max(.95,1.02/a));cam.fov=46;cam.position.set(0,9.6*f,10.4*f+4.2);cam.lookAt(0,0,a<.9?3.9:3.2);cam.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(stage);
+
+// ---------------- jogo ----------------
+const $=s=>document.getElementById(s);
+let me='PA',match=[],ri=0,mi=0,state='menu',score={us:0,them:0},first=0,total=0,tries=0;
+const pl={};let you=null;const pos={};let youP=[4.5,4.5];
+const tweens=[];
+function tween(dur,fn,done){tweens.push({t:0,dur,fn,done})}
+function msg(h,p,cls=''){const m=$('msg');m.className=cls;m.innerHTML='';const H=document.createElement('h2');H.textContent=h;const P=document.createElement('p');P.textContent=p;m.append(H,P)}
+function banner(t){const b=$('banner');b.textContent=t;b.classList.add('on');clearTimeout(banner.h);banner.h=setTimeout(()=>b.classList.remove('on'),2200)}
+function place(id,p){pos[id]=p.slice();pl[id].position.copy(V(p[0],p[1]))}
+function moveAll(map,dur,done){const from={};for(const id in map)from[id]=pos[id].slice();
+  tween(dur,k=>{const e=k*k*(3-2*k);for(const id in map){const a=from[id],b=map[id];pos[id]=[a[0]+(b[0]-a[0])*e,a[1]+(b[1]-a[1])*e];pl[id].position.copy(V(pos[id][0],pos[id][1]))}},done)}
+function ball(a,b,h,dur,done,h0=1,h1=1){ballM.visible=true;tween(dur,k=>{const p=[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k];ballM.position.copy(V(p[0],p[1],h0+(h1-h0)*k+4*h*k*(1-k)))},done)}
+
+function setupPlayers(){for(const id in pl)scene.remove(pl[id]);for(const id of['S','PA','C1','O','PB','C2','LI'])pl[id]=makePlayer(ROLE[id],id===me);you=pl[me]}
+const huddle=(i)=>[4.5+1.3*Math.cos(i*1.0),4.6+1.1*Math.sin(i*1.0)];
+const bench=(i)=>[-1.6,6.5+i*.9];
+
+function hud(){$('sU').textContent=score.us;$('sO').textContent=score.them;const r=match[ri];if(!r)return;
+  $('srvU').classList.toggle('on',r.serving);$('srvO').classList.toggle('on',!r.serving);
+  $('rotTxt').textContent=`Rodízio ${r.k+1}/6 · levantador na zona ${zoneOf('S',r.k)}`;
+  $('lanceTxt').textContent=`Lance ${ri+1} de ${match.length} · acertos de primeira: ${first}/${total}`}
+const moments=r=>r.serving?['saque','base']:['recepcao','ataque'];
+const Q={saque:['Nosso saque','Onde você fica no momento do saque?'],base:['Bola sacada!','Vá pra sua posição de defesa.'],recepcao:['Saque deles','Onde você fica na formação de recepção?'],ataque:['A bola foi passada!','Pra onde você vai agora?']};
+
+function startRally(){const r=match[ri];if(!r)return endGame();mi=0;hud();hidePath();ghost.visible=false;ballM.visible=false;zoneNums.visible=false;
+  const on=onCourt(r.k,r.serving);let bi=0;
+  ['S','PA','C1','O','PB','C2','LI'].forEach((id,i)=>{pl[id].visible=true;place(id,on.includes(id)?huddle(i):bench(bi++))});
+  banner(`${r.serving?'Nosso saque':'Saque deles'} · Rodízio ${r.k+1}`);
+  if(!on.includes(me)){state='bench';msg('Você está fora neste lance',me==='LI'?'O central do fundo vai sacar, então o líbero sai. Você volta no próximo lance.':'Você está no fundo e o líbero entra no seu lugar. Você volta quando for pra rede ou for sacar.');$('go').textContent='Continuar';return}
+  startMoment()}
+function startMoment(retry){const r=match[ri],m=moments(r)[mi];state='move';if(!retry)tries=0;youP=pos[me].slice();ghost.visible=false;hidePath();
+  msg(Q[m][0],Q[m][1]);$('go').textContent='Confirmar';$('hint').disabled=false;
+  startMoment.snap=Object.fromEntries(Object.keys(pos).map(k=>[k,pos[k].slice()]))}
+function confirmMove(){const r=match[ri],m=moments(r)[mi];const on=onCourt(r.k,r.serving);const T=target(me,r.k,m);const ok=T.chk(pos[me]);
+  state='anim';if(tries===0){total++;if(ok)first++}tries++;
+  const map={};for(const id of on)if(id!==me)map[id]=target(id,r.k,m).p;
+  moveAll(map,.9,()=>{state=ok?'ok':'bad';
+    if(ok){msg('Certo! ✓',T.why,'ok');$('go').textContent='Continuar'}
+    else{ghost.visible=true;ghost.position.copy(V(T.p[0],T.p[1]));showPath(pos[me],T.p);msg('Não foi aí ✗',T.why+' Veja o ponto amarelo e tente de novo.','bad');$('go').textContent='Tentar de novo'}
+    hud()})}
+function afterOk(){const r=match[ri],m=moments(r)[mi];state='anim';msg(m==='saque'||m==='recepcao'?'Valendo…':'Rali rolando…','');
+  const on=onCourt(r.k,r.serving);
+  if(m==='saque'){const sv=on.find(id=>zoneOfAny(id,r.k)===1);ball(pos[sv],[3.5,-6],3,1.2,()=>{ballM.visible=false;mi=1;startMoment()},1.8,.3)}
+  else if(m==='recepcao'){const passers=on.filter(id=>ROLE[id]==='P'||ROLE[id]==='Li');const p=passers.includes(me)?me:passers[1];
+    ball([4.5,-9.5],pos[p],3,1.3,()=>ball(pos[p],[6,.9],4,1.1,()=>{mi=1;startMoment()},.8,2.3),2.2,.8)}
+  else if(m==='base'){ball([5,-5],[4.5,5],4,1.2,()=>ball([4.5,5],[6,1],4,.9,()=>ball([6,1],[2,-6],2,.8,()=>endRally(),2.6,.3),.6,2.4),2.5,.6)}
+  else{const att=on.find(id=>ROLE[id]==='P'&&front(zoneOfAny(id,r.k)));pos[att]&&moveAll({[att]:[.9,.9]},.6);
+    ball([6,.9],[.9,.7],5,1.0,()=>ball([.9,.7],[6.5,-6],0,.5,()=>endRally(),2.6,.3),2.3,2.6)}}
+function endRally(){ballM.visible=false;const r=match[ri];score[r.win]++;hud();
+  banner(r.win==='us'?'Ponto nosso!':'Ponto deles');
+  const nx=match[ri+1];let extra='';if(nx&&nx.k!==r.k)extra=' Recuperamos o saque: todo mundo gira uma zona no sentido horário.';
+  else if(nx&&nx.serving!==r.serving)extra=nx.serving?'':' Agora eles sacam: hora de recepção.';
+  msg(r.win==='us'?'Ponto nosso!':'Ponto deles',(r.win==='us'?'Fim do rali.':'Faz parte!')+extra);$('go').textContent='Próximo lance';state='next'}
+function endGame(){state='end';$('srvU').classList.remove('on');$('srvO').classList.remove('on');
+  msg('Você passou pelas 6 rotações!',`Placar ${score.us} × ${score.them}. Acertos de primeira: ${first} de ${total}. Aperte para jogar de novo ou escolher outra posição.`,'ok');$('go').textContent='Jogar de novo'}
+
+function action(){
+  if(state==='move')confirmMove();
+  else if(state==='ok')afterOk();
+  else if(state==='bad'){for(const k in startMoment.snap)place(k,startMoment.snap[k]);startMoment(true)}
+  else if(state==='next'){ri++;startRally()}
+  else if(state==='bench'){const r=match[ri];score[r.win]++;banner(r.win==='us'?'Ponto nosso!':'Ponto deles');ri++;startRally()}
+  else if(state==='end'){$('menu').style.display='flex';state='menu'}}
+$('go').onclick=()=>{$('go').blur();action()};
+$('hint').onclick=()=>{const r=match[ri];if(!r||state!=='move')return;const z=zoneOfAny(me,r.k);zoneNums.visible=true;
+  banner(`Dica: no rodízio você está na zona ${z} (${front(z)?'rede':'fundo'})`)};
+
+// controles
+const keys={};const KM={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right'};
+addEventListener('keydown',e=>{if(KM[e.key]){keys[KM[e.key]]=1;e.preventDefault()}if((e.key==='Enter'||e.key===' ')&&state!=='menu'){e.preventDefault();if(!e.repeat)action()}});
+addEventListener('keyup',e=>{if(KM[e.key])keys[KM[e.key]]=0});
+for(const b of document.querySelectorAll('#pad button')){const k=b.dataset.k;
+  b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=1;b.classList.add('held');b.setPointerCapture(e.pointerId)});
+  for(const ev of['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>{keys[k]=0;b.classList.remove('held')})}
+let drag=null;const ray=new THREE.Raycaster(),gp=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+function groundAt(e){const r=R.domElement.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);const v=new THREE.Vector3();return ray.ray.intersectPlane(gp,v)?[v.x+4.5,v.z]:null}
+R.domElement.addEventListener('pointerdown',e=>{if(state!=='move')return;drag=groundAt(e);R.domElement.setPointerCapture(e.pointerId)});
+R.domElement.addEventListener('pointermove',e=>{if(drag)drag=groundAt(e)||drag});
+for(const ev of['pointerup','pointercancel'])R.domElement.addEventListener(ev,()=>drag=null);
+
+// menu
+$('roles').innerHTML=ROLES.map(r=>`<button class="role" data-id="${r.id}" aria-pressed="${r.id===me}"><span class="dot" style="background:${COL[r.r]}">${LAB[r.r]}</span><span><b>${r.n}</b><span>${r.d}</span></span></button>`).join('');
+$('roles').onclick=e=>{const b=e.target.closest('.role');if(!b)return;me=b.dataset.id;for(const x of document.querySelectorAll('.role'))x.setAttribute('aria-pressed',x===b)};
+$('start').onclick=()=>{$('menu').style.display='none';setupPlayers();match=buildMatch();ri=0;score={us:0,them:0};first=0;total=0;startRally()};
+msg('Escolha sua posição','A partida começa no rodízio 1, com o levantador na zona 1.');
+
+// loop
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+  for(let i=tweens.length-1;i>=0;i--){const w=tweens[i];w.t+=dt;const k=Math.min(1,w.t/w.dur);w.fn(k);if(k>=1){tweens.splice(i,1);w.done&&w.done()}}
+  if(state==='move'&&you){const sp=4.2*dt;let p=pos[me];
+    let dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0);
+    if(drag){const v=[drag[0]-p[0],drag[1]-p[1]],L=Math.hypot(v[0],v[1]);if(L>.05){const s=Math.min(L,6*dt)/L;dx=v[0]*s/sp;dy=v[1]*s/sp}}
+    if(dx||dy){const n=drag?1:Math.hypot(dx,dy);p=[Math.max(-2,Math.min(11,p[0]+dx/n*sp)),Math.max(.25,Math.min(10.8,p[1]+dy/n*sp))];place(me,p)}}
+  if(you&&you.userData.ring){const s=1+.12*Math.sin(now/180);you.userData.ring.scale.set(s,s,s)}
+  if(ghost.visible)ghost.rotation.y+=dt;
+  R.render(scene,cam);requestAnimationFrame(loop)}
+resize();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
